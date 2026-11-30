@@ -31,7 +31,7 @@ const DB = (() => {
       const s = t.objectStore(store);
       let out;
       try { out = fn(s); } catch (e) { reject(e); return; }
-      t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
+      t.oncomplete = () => resolve(out && typeof out === 'object' && 'result' in out ? out.result : out);
       t.onerror = () => reject(t.error);
       t.onabort = () => reject(t.error);
     });
