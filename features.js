@@ -56,7 +56,9 @@ function finishTextEdit() {
 /* ---------- صفحات ---------- */
 async function pagesSheet() {
   const p = Engine.getPage();
+  const pinned = App.pages.map((pg, i) => ({ pg, i })).filter(x => x.pg.pinned);
   openSheet('الصفحات', `
+    ${pinned.length ? `<div class="field"><label>صفحات مثبتة</label><div class="seg" style="flex-wrap:wrap">${pinned.map(x => `<button data-goto="${x.i}">ص ${arNum(x.i + 1)}</button>`).join('')}</div></div>` : ''}
     <div class="pages-strip" id="pgStrip"></div>
     <div class="sheet-actions">
       <button class="btn-ghost" id="pgAdd">+ صفحة جديدة</button>
@@ -65,13 +67,14 @@ async function pagesSheet() {
     <div class="field" style="margin-top:6px"><label>ورق الصفحة الحالية</label>
       <div class="tpl-grid" id="pgTpl">${TEMPLATES.map(t => `<button class="tpl-cell ${p.template === t.id && p.bgKind !== 'pdf' ? 'active' : ''}" data-tpl="${t.id}"><canvas width="60" height="80" data-prev="${t.id}"></canvas><span class="tpl-name">${t.name}</span></button>`).join('')}</div>
     </div>
+    ${p.bgKind === 'image' ? `<div class="field"><label>شفافية الخلفية</label><input id="pgOpacity" type="range" min="10" max="100" value="${Math.round((p.bgOpacity == null ? 0.55 : p.bgOpacity) * 100)}" style="height:34px"></div>` : ''}
   `, body => {
     drawTemplatePreviews($('#pgTpl', body));
     const strip = $('#pgStrip', body);
     App.pages.forEach((pg, i) => {
       const d = document.createElement('div');
       d.className = 'page-thumb' + (i === App.pageIdx ? ' active' : '');
-      d.innerHTML = `<canvas width="120" height="170"></canvas><div class="pt-num">${i + 1}</div>${App.pages.length > 1 ? '<button class="pt-del">✕</button>' : ''}`;
+      d.innerHTML = `<canvas width="120" height="170"></canvas><div class="pt-num">${i + 1}</div><button class="pt-pin">${pg.pinned ? '★' : '☆'}</button>${App.pages.length > 1 ? '<button class="pt-del">✕</button>' : ''}`;
       strip.appendChild(d);
       renderThumb(pg, $('canvas', d));
       d.addEventListener('click', async e => {
@@ -81,9 +84,24 @@ async function pagesSheet() {
           closeSheet(); pagesSheet();
           return;
         }
+        if (e.target.classList.contains('pt-pin')) {
+          e.stopPropagation();
+          pg.pinned = !pg.pinned;
+          await DB.put('pages', pg);
+          e.target.textContent = pg.pinned ? '★' : '☆';
+          toast(pg.pinned ? 'الصفحة اتثبتت' : 'اتشال التثبيت');
+          return;
+        }
         await showPage(i); closeSheet();
       });
     });
+    body.querySelectorAll('[data-goto]').forEach(b => b.onclick = async () => { await showPage(+b.dataset.goto); closeSheet(); });
+    const op = $('#pgOpacity', body);
+    if (op) op.oninput = () => {
+      const pg = Engine.getPage();
+      pg.bgOpacity = (+op.value) / 100;
+      Engine.render(); Engine.emit();
+    };
     $('#pgAdd', body).onclick = async () => { await addPage(); closeSheet(); pagesSheet(); };
     $('#pgDup', body).onclick = async () => { await duplicatePage(); closeSheet(); pagesSheet(); };
     $('#pgTpl', body).addEventListener('click', async e => {
@@ -102,7 +120,7 @@ async function pagesSheet() {
 
 async function renderThumb(pg, canvas) {
   try {
-    if (pg.bgKind === 'pdf' && pg.bgId) { try { await Engine.loadBg(pg); } catch (e) {} }
+    if ((pg.bgKind === 'pdf' || pg.bgKind === 'image') && pg.bgId) { try { await Engine.loadBg(pg); } catch (e) {} }
     const tmp = Engine.renderToCanvas(pg, 240);
     const cx = canvas.getContext('2d');
     cx.fillStyle = '#fff'; cx.fillRect(0, 0, canvas.width, canvas.height);
@@ -192,7 +210,7 @@ async function exportNotebookPDF(nbArg) {
     let doc = null;
     for (let i = 0; i < pages.length; i++) {
       const pg = pages[i];
-      if (pg.bgKind === 'pdf' && pg.bgId) { try { await Engine.loadBg(pg); } catch (e) {} }
+      if ((pg.bgKind === 'pdf' || pg.bgKind === 'image') && pg.bgId) { try { await Engine.loadBg(pg); } catch (e) {} }
       const c = Engine.renderToCanvas(pg, 1500);
       const data = c.toDataURL('image/jpeg', 0.9);
       const wpt = 595.28, hpt = wpt * (pg.h / pg.w);
@@ -344,10 +362,11 @@ function aiSheet() {
     </div>
     ${sum.keywords.length ? `<div class="field"><label>كلمات مفتاحية</label><div>${sum.keywords.map(k => `<span class="ai-chip">${esc(k)}</span>`).join('')}</div></div>` : ''}
     ${cards.length ? `<div class="field"><label>بطاقات مراجعة</label>${cards.map(c => `<div class="qa-item"><b>${esc(c.q)}</b>${esc(c.a)}</div>`).join('')}</div>` : ''}
-    <div class="sheet-actions"><button class="btn-ghost" id="aiCopy">نسخ الملخص</button><button class="btn-primary" id="aiPage">صفحة مراجعة</button></div>
+    <div class="sheet-actions"><button class="btn-ghost" id="aiCopy">نسخ</button><button class="btn-ghost" id="aiSend">ابعت لـ Instinct</button><button class="btn-primary" id="aiPage">صفحة مراجعة</button></div>
   `, body => {
     const out = sum.points.map((s, i) => `${i + 1}. ${s}`).join('\n') + (cards.length ? '\n\nبطاقات:\n' + cards.map(c => `س: ${c.q}\nج: ${c.a}`).join('\n') : '');
     $('#aiCopy', body).onclick = () => navigator.clipboard.writeText(out).then(() => toast('اتنسخ'));
+    $('#aiSend', body).onclick = () => { closeSheet(); sendToInstinct(); };
     $('#aiPage', body).onclick = async () => {
       closeSheet();
       await addPage('blank');
@@ -431,11 +450,22 @@ function updateRecUI() {
 /* ---------- قائمة المحرر ---------- */
 function editorMenu() {
   openSheet('المزيد', `
+    <div class="list-row" data-act="quran"><div class="lr-ico">📖</div><div class="lr-txt"><b>إدراج آية</b><span>من المصحف مباشرة</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="card"><div class="lr-ico">🃏</div><div class="lr-txt"><b>بطاقة سؤال وجواب</b><span>الإجابة مخفية لحد ما تدوس</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="hifz"><div class="lr-ico">👁</div><div class="lr-txt"><b>وضع الحفظ والمراجعة</b><span>غطّي وامتحن نفسك</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="play"><div class="lr-ico">🎧</div><div class="lr-txt"><b>الاستماع مع الكتابة</b><span>دوس على كلمة تسمع وقتها</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="beauty"><div class="lr-ico">✨</div><div class="lr-txt"><b>تجميل الخط</b><span>ينعم أو يظبط خط يدك</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="photobg"><div class="lr-ico">🖼</div><div class="lr-txt"><b>خلفية الصفحة من صورة</b><span>صوّر صفحة كتاب واكتب فوقها</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="ref"><div class="lr-ico">📑</div><div class="lr-txt"><b>PDF جانبًا</b><span>صفحة مرجع جنب ملاحظاتك</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="shareimg"><div class="lr-ico">↗</div><div class="lr-txt"><b>مشاركة الصفحة صورة</b><span>واتساب أو أي تطبيق</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="sharepdf"><div class="lr-ico">↗</div><div class="lr-txt"><b>مشاركة الصفحة PDF</b></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="send"><div class="lr-ico">💬</div><div class="lr-txt"><b>ابعت الصفحة لـ Instinct</b><span>يرجعلك بملخص مرتب (محتاج إنترنت)</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="index"><div class="lr-ico">⌕</div><div class="lr-txt"><b>فهرسة خط اليد للبحث</b><span>عشان تلاقي أي كلمة كتبتها</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="pomo"><div class="lr-ico">⏱</div><div class="lr-txt"><b>مؤقت مذاكرة</b><span>بومودورو وإحصائية ساعاتك</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="audio"><div class="lr-ico">🎙</div><div class="lr-txt"><b>تسجيل صوتي</b><span>مع الصفحة</span></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="pdf"><div class="lr-ico">⬇</div><div class="lr-txt"><b>تصدير الدفتر PDF</b><span>كل الصفحات</span></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="png"><div class="lr-ico">🖼</div><div class="lr-txt"><b>حفظ الصفحة صورة</b><span>PNG</span></div><div class="lr-chev">›</div></div>
-    <div class="list-row" data-act="share"><div class="lr-ico">↗</div><div class="lr-txt"><b>مشاركة نص الصفحة</b></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="image"><div class="lr-ico">🖼</div><div class="lr-txt"><b>إدراج صورة</b></div><div class="lr-chev">›</div></div>
-    <div class="list-row" data-act="audio"><div class="lr-ico">🎙</div><div class="lr-txt"><b>تسجيل صوتي</b><span>مع الصفحة</span></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="pdfimport"><div class="lr-ico">📄</div><div class="lr-txt"><b>استيراد ملف PDF</b><span>دفتر جديد من ملف</span></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="rename"><div class="lr-ico">✏️</div><div class="lr-txt"><b>تغيير اسم الدفتر</b></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="settings"><div class="lr-ico">⚙</div><div class="lr-txt"><b>الإعدادات</b></div><div class="lr-chev">›</div></div>
@@ -446,12 +476,26 @@ function editorMenu() {
       closeSheet();
       if (a === 'pdf') exportNotebookPDF();
       if (a === 'png') exportPagePNG();
-      if (a === 'share') shareTextOfPage();
       if (a === 'image') $('#imgFile').click();
       if (a === 'audio') audioSheet();
       if (a === 'pdfimport') $('#pdfFile').click();
       if (a === 'rename') renameNotebook(App.nb);
       if (a === 'settings') settingsSheet();
+      if (a === 'quran') quranSheet();
+      if (a === 'card') reviewCardSheet();
+      if (a === 'hifz') hifzSheet();
+      if (a === 'play') togglePlayMode();
+      if (a === 'beauty') beautifySheet();
+      if (a === 'photobg') openSheet('خلفية الصفحة', `
+        <div class="list-row" data-bg="cam"><div class="lr-ico">📷</div><div class="lr-txt"><b>صوّر الصفحة</b></div><div class="lr-chev">›</div></div>
+        <div class="list-row" data-bg="file"><div class="lr-ico">🖼</div><div class="lr-txt"><b>اختار صورة من الجهاز</b></div><div class="lr-chev">›</div></div>
+      `, b2 => b2.querySelectorAll('[data-bg]').forEach(r => r.onclick = () => { closeSheet(); (r.dataset.bg === 'cam' ? $('#camBgFile') : $('#photoFile')).click(); }));
+      if (a === 'ref') openRefPane();
+      if (a === 'shareimg') sharePageImage();
+      if (a === 'sharepdf') sharePagePDF();
+      if (a === 'send') sendToInstinct();
+      if (a === 'index') indexHandwriting();
+      if (a === 'pomo') pomoSheet();
     });
   });
 }
@@ -460,7 +504,13 @@ function settingsSheet() {
   openSheet('الإعدادات', `
     <div class="list-row"><div class="lr-ico">◐</div><div class="lr-txt"><b>الوضع الليلي</b><span>مريح للعين بالليل</span></div><button class="switch ${App.theme === 'dark' ? 'on' : ''}" id="swTheme"></button></div>
     <div class="list-row"><div class="lr-ico">✋</div><div class="lr-txt"><b>رفض راحة اليد</b><span>اللمس ميرسمش، القلم بس</span></div><button class="switch ${Engine.getOpt('penOnly') ? 'on' : ''}" id="swPalm"></button></div>
-    <div class="list-row"><div class="lr-ico">ℹ️</div><div class="lr-txt"><b>عن قلمي</b><span>النسخة 1.0 — كل المميزات مجانية، والبيانات على جهازك</span></div></div>
+    <div class="list-row"><div class="lr-ico">✏️</div><div class="lr-txt"><b>تثبيت الأشكال</b><span>امسك القلم ثانية بعد الرسم فيتظبط</span></div><button class="switch ${Engine.getOpt('snap') ? 'on' : ''}" id="swSnap"></button></div>
+    <div class="list-row"><div class="lr-ico">🫲</div><div class="lr-txt"><b>وضع اليد اليسرى</b><span>الأزرار والأدوات تتنقل</span></div><button class="switch ${document.body.classList.contains('lefty') ? 'on' : ''}" id="swLefty"></button></div>
+    <div class="list-row" data-act="lock"><div class="lr-ico">🔒</div><div class="lr-txt"><b>قفل التطبيق</b><span>${hasPin() ? 'شغال' : 'رقم سري'}</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="remind"><div class="lr-ico">🔔</div><div class="lr-txt"><b>تذكير المراجعة</b><span>${getReminder().on ? getReminder().time : 'مقفول'}</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="backup"><div class="lr-ico">⤓</div><div class="lr-txt"><b>نسخة احتياطية</b><span>تنزيل أو استعادة</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="stats"><div class="lr-ico">📊</div><div class="lr-txt"><b>إحصائية المذاكرة</b></div><div class="lr-chev">›</div></div>
+    <div class="list-row"><div class="lr-ico">ℹ️</div><div class="lr-txt"><b>عن قلمي</b><span>النسخة ٢.٠ — كل المميزات مجانية، والبيانات على جهازك</span></div></div>
   `, body => {
     $('#swTheme', body).onclick = e => {
       const on = !e.currentTarget.classList.contains('on');
@@ -473,7 +523,31 @@ function settingsSheet() {
       Engine.setOpt('penOnly', on);
       try { localStorage.setItem('qalami_palm', on ? '1' : '0'); } catch (er) {}
     };
+    $('#swSnap', body).onclick = e => {
+      const on = !e.currentTarget.classList.contains('on');
+      e.currentTarget.classList.toggle('on', on);
+      Engine.setOpt('snap', on);
+      try { localStorage.setItem('qalami_snap', on ? '1' : '0'); } catch (er) {}
+    };
+    $('#swLefty', body).onclick = e => {
+      const on = !e.currentTarget.classList.contains('on');
+      e.currentTarget.classList.toggle('on', on);
+      setLefty(on);
+    };
+    body.querySelectorAll('[data-act]').forEach(r => r.onclick = () => {
+      const a = r.dataset.act;
+      closeSheet();
+      if (a === 'lock') pinSheet();
+      if (a === 'remind') reminderSheet();
+      if (a === 'backup') $('#btnBackup').click();
+      if (a === 'stats') statsSheet();
+    });
   });
+}
+
+function setLefty(on) {
+  document.body.classList.toggle('lefty', on);
+  try { localStorage.setItem('qalami_lefty', on ? '1' : '0'); } catch (e) {}
 }
 
 /* ---------- تشغيل ---------- */
@@ -482,12 +556,16 @@ function boot() {
     const t = localStorage.getItem('qalami_theme');
     applyTheme(t || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
     Engine.setOpt('penOnly', localStorage.getItem('qalami_palm') === '1');
+    Engine.setOpt('snap', localStorage.getItem('qalami_snap') !== '0');
+    if (localStorage.getItem('qalami_lefty') === '1') setLefty(true);
   } catch (e) { applyTheme('light'); }
 
   Engine.init({
     onChange: () => savePageDebounced(),
     onHistory: (cu, cr) => { $('#btnUndo').disabled = !cu; $('#btnRedo').disabled = !cr; },
-    editText: (obj, isNew) => openTextEditor(obj, isNew)
+    editText: (obj, isNew) => openTextEditor(obj, isNew),
+    recTime: () => (recorder && recorder.state === 'recording') ? (Date.now() - recStart) : null,
+    onSeekAudio: t => seekAudio(t)
   });
 
   // مخفي: ملفات
@@ -501,6 +579,55 @@ function boot() {
   mk('imgFile', { accept: 'image/*' });
   mk('camFile', { accept: 'image/*', capture: 'environment' });
   mk('pdfFile', { accept: 'application/pdf' });
+  mk('backupFile', { accept: 'application/json,.json' });
+  mk('refFile', { accept: 'application/pdf' });
+  mk('photoFile', { accept: 'image/*' });
+  mk('camBgFile', { accept: 'image/*', capture: 'environment' });
+
+  $('#backupFile').addEventListener('change', e => { importBackup(e.target.files[0]); e.target.value = ''; });
+  $('#refFile').addEventListener('change', e => { refLoadPdf(e.target.files[0]); e.target.value = ''; });
+  $('#photoFile').addEventListener('change', e => { setPhotoBg(e.target.files[0]); e.target.value = ''; });
+  $('#camBgFile').addEventListener('change', e => { setPhotoBg(e.target.files[0], true); e.target.value = ''; });
+
+  const refPick = $('#refPick');
+  if (refPick) refPick.onclick = () => $('#refFile').click();
+  const refClose = $('#refClose');
+  if (refClose) refClose.onclick = closeRefPane;
+  const refPrev = $('#refPrev');
+  if (refPrev) refPrev.onclick = () => refStep(-1);
+  const refNext = $('#refNext');
+  if (refNext) refNext.onclick = () => refStep(1);
+  const btnBackup = $('#btnBackup');
+  if (btnBackup) btnBackup.onclick = () => openSheet('نسخة احتياطية', `
+    <div class="list-row" data-act="exp"><div class="lr-ico">⤓</div><div class="lr-txt"><b>تنزيل نسخة من كل الدفاتر</b><span>ملف واحد ترجع منه لو الجهاز اتغير</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="imp"><div class="lr-ico">⤒</div><div class="lr-txt"><b>استعادة من ملف</b><span>يضيف الدفاتر اللي في الملف</span></div><div class="lr-chev">›</div></div>
+  `, body => {
+    body.querySelectorAll('[data-act]').forEach(r => r.onclick = () => {
+      const a = r.dataset.act;
+      closeSheet();
+      if (a === 'exp') exportBackup();
+      if (a === 'imp') importBackupSheet();
+    });
+  });
+
+  const lockPad = $('#lockPad');
+  if (lockPad) lockPad.addEventListener('click', e => {
+    const b = e.target.closest('[data-k]');
+    if (b) lockKey(b.dataset.k);
+  });
+  document.addEventListener('keydown', e => {
+    if ($('#lockScreen') && !$('#lockScreen').classList.contains('hidden')) {
+      if (/^[0-9]$/.test(e.key)) lockKey(e.key);
+      if (e.key === 'Backspace') lockKey('del');
+      if (e.key === 'Enter') lockKey('ok');
+    }
+  });
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hasPin() && hiddenAt && Date.now() - hiddenAt > 45000) lockNow();
+    if (!document.hidden) checkReminder();
+  });
 
   $('#imgFile').addEventListener('change', e => { insertImage(e.target.files[0]); e.target.value = ''; });
   $('#camFile').addEventListener('change', e => { insertImage(e.target.files[0]); e.target.value = ''; });
@@ -538,6 +665,7 @@ function boot() {
   $('#btnFit').onclick = () => { Engine.fit(); Engine.render(); };
   $('#btnOcr').onclick = ocrSheet;
   $('#btnAi').onclick = aiSheet;
+  $('#btnHifz').onclick = hifzSheet;
   $('#recStop').onclick = () => { if (recorder) recorder.stop(); };
 
   // اختصارات لوحة المفاتيح
@@ -549,7 +677,12 @@ function boot() {
   });
 
   setTool('pen');
+  renderQuickPens();
   loadLibrary();
+  if (hasPin()) lockNow();
+  setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('gone'); setTimeout(() => sp.remove(), 500); } }, 850);
+  setTimeout(checkReminder, 2500);
+  pomoBadge();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

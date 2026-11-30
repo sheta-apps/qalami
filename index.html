@@ -25,6 +25,7 @@
       </div>
     </div>
     <div class="head-actions">
+      <button class="icon-btn" id="btnBackup" title="نسخة احتياطية" aria-label="نسخة احتياطية">⤓</button>
       <button class="icon-btn" id="btnTheme" title="الوضع الليلي" aria-label="الوضع الليلي">◐</button>
       <button class="icon-btn" id="btnSettings" title="الإعدادات" aria-label="الإعدادات">⚙</button>
     </div>
@@ -32,9 +33,11 @@
 
   <div class="search-row">
     <span class="search-ico">⌕</span>
-    <input id="libSearch" type="search" placeholder="ابحث في الدفاتر والملاحظات…" autocomplete="off">
+    <input id="libSearch" type="search" placeholder="ابحث في الدفاتر وخط اليد…" autocomplete="off">
     <button class="chip-btn" id="btnImportPdfTop">PDF +</button>
   </div>
+
+  <div class="folder-bar" id="folderBar"></div>
 
   <div id="nbGrid" class="nb-grid"></div>
   <div id="libEmpty" class="empty-state hidden">
@@ -53,6 +56,7 @@
     <button class="icon-btn" id="btnBack" aria-label="رجوع">→</button>
     <input id="nbTitle" class="nb-title" spellcheck="false">
     <div class="ed-actions">
+      <span id="pomoBadge" class="pomo-badge hidden">⏱</span>
       <button class="icon-btn" id="btnUndo" aria-label="تراجع">↶</button>
       <button class="icon-btn" id="btnRedo" aria-label="إعادة">↷</button>
       <button class="icon-btn" id="btnMenu" aria-label="المزيد">⋮</button>
@@ -67,6 +71,8 @@
   </div>
 
   <div id="toolPanel" class="tool-panel hidden"></div>
+
+  <div class="quick-pens" id="quickPens"></div>
 
   <nav class="tool-rail" id="toolRail">
     <button class="tool" data-tool="pen" aria-label="قلم"><span class="ti"><svg viewBox="0 0 24 24"><path d="M12.5 3.5l8 8-8.5 8.5H5v-7z"/><path d="M9.5 19.5l-2-2"/></svg></span><span class="tl">قلم</span></button>
@@ -85,6 +91,7 @@
     <button class="foot-btn" id="btnFit"><span>⤢</span>ملاءمة</button>
     <button class="foot-btn" id="btnOcr"><span>✍</span>لنص</button>
     <button class="foot-btn" id="btnAi"><span>✦</span>ملخص</button>
+    <button class="foot-btn" id="btnHifz"><span>👁</span>مراجعة</button>
   </footer>
 </section>
 
@@ -101,12 +108,46 @@
 <div id="toast" class="toast hidden"></div>
 <div id="loader" class="loader hidden"><div class="spinner"></div><span id="loaderText">…</span></div>
 
+<!-- مرجع PDF جانبي -->
+<div id="refPane" class="ref-pane hidden">
+  <div class="ref-head">
+    <b id="refTitle">مرجع</b>
+    <div class="ref-tools">
+      <button id="refPrev">‹</button><span id="refNum">1</span><button id="refNext">›</button>
+      <button id="refPick">📄</button><button id="refClose">✕</button>
+    </div>
+  </div>
+  <div class="ref-body"><canvas id="refCv"></canvas></div>
+</div>
+
+<!-- شاشة البداية -->
+<div id="splash" class="splash">
+  <div class="splash-mark">ق</div>
+  <div class="splash-name">قلمي</div>
+  <div class="splash-sub">ملاحظات بخط اليد</div>
+</div>
+
+<!-- قفل التطبيق -->
+<div id="lockScreen" class="lock-screen hidden">
+  <div class="lock-mark">ق</div>
+  <div class="lock-title">قلمي مقفول</div>
+  <div class="lock-dots" id="lockDots"></div>
+  <div class="lock-err" id="lockErr"></div>
+  <div class="lock-pad" id="lockPad">
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+    <button data-k="del">⌫</button><button data-k="0">0</button><button data-k="ok">✓</button>
+  </div>
+</div>
+
 <script src="jspdf.umd.min.js"></script>
 <script src="vendor/tesseract.min.js"></script>
 <script src="db.js"></script>
 <script src="ocr.js"></script>
 <script src="engine.js"></script>
 <script src="ui.js"></script>
+<script src="extras.js"></script>
 <script src="features.js"></script>
 </body>
 </html>

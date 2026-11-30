@@ -1,7 +1,7 @@
 /* ============ واجهة التطبيق ============ */
 const App = {
   notebooks: [], nb: null, pages: [], pageIdx: 0, page: null,
-  theme: 'light', saveTimer: null
+  theme: 'light', saveTimer: null, folders: [], folder: 'all', search: ''
 };
 
 const PALETTE = ['#1b1b1b', '#5b6470', '#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#12786a', '#2980b9', '#8e44ad', '#c2185b'];
@@ -22,7 +22,8 @@ const TEMPLATES = [
   { id: 'grid', name: 'مربعات' }, { id: 'dots', name: 'نقاط' },
   { id: 'graph', name: 'رسم بياني' }, { id: 'cornell', name: 'كورنيل' },
   { id: 'music', name: 'نوتة موسيقية' }, { id: 'planner', name: 'مخطط' },
-  { id: 'calligraphy', name: 'خط' }
+  { id: 'calligraphy', name: 'خط' }, { id: 'review', name: 'مراجعة' },
+  { id: 'dental', name: 'أسنان' }, { id: 'patient', name: 'حالة مريض' }
 ];
 
 /* ---------- أدوات واجهة ---------- */
@@ -53,29 +54,53 @@ function applyTheme(t) {
 /* ---------- المكتبة ---------- */
 async function loadLibrary() {
   App.notebooks = (await DB.all('notebooks')).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
-  renderLibrary();
+  try { App.folders = (await DB.all('folders')).sort((a, b) => (a.created || '').localeCompare(b.created || '')); } catch (e) { App.folders = []; }
+  if (App.folder !== 'all' && !App.folders.some(f => f.id === App.folder)) App.folder = 'all';
+  renderFolders();
+  renderLibrary(App.search);
+}
+
+function renderFolders() {
+  const host = $('#folderBar');
+  if (!host) return;
+  const chips = [`<button class="fold-chip ${App.folder === 'all' ? 'active' : ''}" data-folder="all">كل الدفاتر</button>`]
+    .concat(App.folders.map(f => `<button class="fold-chip ${App.folder === f.id ? 'active' : ''}" data-folder="${f.id}">${esc(f.name)}</button>`))
+    .concat(['<button class="fold-chip add" data-folder="__new">+ مجلد</button>']);
+  host.innerHTML = chips.join('');
+  host.querySelectorAll('[data-folder]').forEach(b => {
+    b.onclick = () => {
+      const v = b.dataset.folder;
+      if (v === '__new') { newFolderSheet(); return; }
+      App.folder = v; renderFolders(); renderLibrary(App.search);
+    };
+  });
 }
 
 function nbCardHTML(nb) {
   const c = nb.cover || COVERS[0];
+  const folder = (App.folders || []).find(f => f.id === nb.folderId);
   return `<article class="nb-card" data-id="${nb.id}">
     <div class="nb-cover" style="background:linear-gradient(150deg,${c[0]},${c[1]})">
       <div class="cover-spine"></div>
+      ${nb.pinned ? '<div class="cover-pin">★</div>' : ''}
       <div class="cover-label">${esc(nb.title)}</div>
       <div class="cover-pages">${nb.pageCount || 1} صفحة</div>
       <button class="nb-menu-btn" data-menu="${nb.id}" aria-label="خيارات">⋮</button>
     </div>
-    <div class="nb-meta"><b>${esc(nb.title)}</b><span>${fmtDate(nb.updated || nb.created)}</span></div>
+    <div class="nb-meta"><b>${esc(nb.title)}</b><span>${folder ? esc(folder.name) + ' · ' : ''}${fmtDate(nb.updated || nb.created)}</span></div>
   </article>`;
 }
 
 function renderLibrary(filter) {
   const grid = $('#nbGrid');
-  let list = App.notebooks;
+  App.search = filter || '';
+  let list = App.notebooks.slice();
+  if (App.folder !== 'all') list = list.filter(nb => nb.folderId === App.folder);
   if (filter && filter.trim()) {
     const q = filter.trim().toLowerCase();
     list = list.filter(nb => (nb.title || '').toLowerCase().includes(q) || (nb.searchText || '').toLowerCase().includes(q));
   }
+  list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
   grid.innerHTML = list.map(nbCardHTML).join('');
   $('#libEmpty').classList.toggle('hidden', App.notebooks.length > 0);
   grid.classList.toggle('hidden', App.notebooks.length === 0 && !(filter && filter.trim()));
@@ -96,6 +121,9 @@ function notebookMenu(id) {
   if (!nb) return;
   openSheet(nb.title, `
     <div class="list-row" data-act="open"><div class="lr-ico">✎</div><div class="lr-txt"><b>فتح الدفتر</b></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="pin"><div class="lr-ico">★</div><div class="lr-txt"><b>${nb.pinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى'}</b></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="folder"><div class="lr-ico">🗂</div><div class="lr-txt"><b>نقل لمجلد</b><span>${esc(((App.folders || []).find(f => f.id === nb.folderId) || {}).name || 'بدون مجلد')}</span></div><div class="lr-chev">›</div></div>
+    <div class="list-row" data-act="cover"><div class="lr-ico">🎨</div><div class="lr-txt"><b>الغلاف واللون</b></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="rename"><div class="lr-ico">✏️</div><div class="lr-txt"><b>تغيير الاسم</b></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="dup"><div class="lr-ico">⧉</div><div class="lr-txt"><b>نسخة من الدفتر</b></div><div class="lr-chev">›</div></div>
     <div class="list-row" data-act="pdf"><div class="lr-ico">⬇</div><div class="lr-txt"><b>تصدير PDF</b><span>كل الصفحات في ملف واحد</span></div><div class="lr-chev">›</div></div>
@@ -107,6 +135,9 @@ function notebookMenu(id) {
       const act = row.dataset.act;
       closeSheet();
       if (act === 'open') openNotebook(id);
+      if (act === 'pin') { nb.pinned = !nb.pinned; nb.updated = nowISO(); await DB.put('notebooks', nb); loadLibrary(); }
+      if (act === 'folder') moveFolderSheet(nb);
+      if (act === 'cover') coverSheet(nb);
       if (act === 'rename') renameNotebook(nb);
       if (act === 'dup') duplicateNotebook(nb);
       if (act === 'pdf') exportNotebookPDF(nb);
@@ -162,7 +193,7 @@ async function deleteNotebook(nb) {
 
 /* ---------- دفتر جديد ---------- */
 function newNotebookSheet() {
-  const st = { template: 'lined', cover: 0, size: 'a4' };
+  const st = { template: 'lined', cover: 0, size: 'a4', folderId: App.folder !== 'all' ? App.folder : '' };
   openSheet('دفتر جديد', `
     <div class="field"><label>اسم الدفتر</label><input id="nnTitle" placeholder="مثال: محاضرة التشريح"></div>
     <div class="field"><label>مقاس الصفحة</label>
@@ -170,6 +201,12 @@ function newNotebookSheet() {
     </div>
     <div class="field"><label>الغلاف</label><div class="cover-grid" id="nnCovers">
       ${COVERS.map((c, i) => `<button class="cover-dot ${i === 0 ? 'active' : ''}" data-cover="${i}" style="background:linear-gradient(150deg,${c[0]},${c[1]})"></button>`).join('')}
+      <button class="cover-dot custom" data-cover="__custom" title="لونين بنفسك">+</button>
+    </div></div>
+    <div class="field"><label>المجلد</label><div class="seg" id="nnFolders" style="flex-wrap:wrap">
+      <button data-fd="" class="${!st.folderId ? 'active' : ''}">بدون</button>
+      ${(App.folders || []).map(f => `<button data-fd="${f.id}" class="${st.folderId === f.id ? 'active' : ''}">${esc(f.name)}</button>`).join('')}
+      <button data-fd="__new">+ مجلد</button>
     </div></div>
     <div class="field"><label>نوع الورق</label><div class="tpl-grid" id="nnTpl">
       ${TEMPLATES.map((t, i) => `<button class="tpl-cell ${t.id === 'lined' ? 'active' : ''}" data-tpl="${t.id}"><canvas width="60" height="80" data-prev="${t.id}"></canvas><span class="tpl-name">${t.name}</span></button>`).join('')}
@@ -184,8 +221,22 @@ function newNotebookSheet() {
     });
     $('#nnCovers', body).addEventListener('click', e => {
       const b = e.target.closest('[data-cover]'); if (!b) return;
+      if (b.dataset.cover === '__custom') {
+        const input = document.createElement('input');
+        input.type = 'color'; input.value = '#12786a';
+        input.style.cssText = 'position:fixed;left:50%;top:40%;opacity:0';
+        document.body.appendChild(input); input.click();
+        input.oninput = () => { st.cover = [input.value, shade(input.value, -35)]; };
+        return;
+      }
       $$('.cover-dot', body).forEach(x => x.classList.remove('active'));
       b.classList.add('active'); st.cover = +b.dataset.cover;
+    });
+    $('#nnFolders', body).addEventListener('click', e => {
+      const b = e.target.closest('[data-fd]'); if (!b) return;
+      if (b.dataset.fd === '__new') { closeSheet(); newFolderSheet(); return; }
+      $$('#nnFolders button', body).forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); st.folderId = b.dataset.fd;
     });
     $('#nnSizes', body).addEventListener('click', e => {
       const b = e.target.closest('[data-size]'); if (!b) return;
@@ -212,7 +263,8 @@ function drawTemplatePreviews(host) {
 async function createNotebook(title, opts) {
   const size = SIZES.find(s => s.id === (opts.size || 'a4')) || SIZES[0];
   const nb = {
-    id: uid(), title, cover: COVERS[opts.cover || 0],
+    id: uid(), title, cover: Array.isArray(opts.cover) ? opts.cover : COVERS[opts.cover || 0],
+    folderId: opts.folderId || null, pinned: false,
     created: nowISO(), updated: nowISO(), pageCount: 1, searchText: ''
   };
   const page = {
@@ -412,4 +464,114 @@ function rotateSelection() {
   });
   Engine.clearSelection();
   Engine.render(); Engine.emit();
+}
+
+/* ---------- مجلدات ---------- */
+function newFolderSheet() {
+  openSheet('مجلد جديد', `
+    <div class="field"><label>اسم المجلد</label><input id="fdName" placeholder="أسنان، قرآن، شغل…"></div>
+    <div class="sheet-actions"><button class="btn-ghost" data-close="1">إلغاء</button><button class="btn-primary" id="fdSave">إنشاء</button></div>
+  `, body => {
+    $('#fdName', body).focus();
+    $('#fdSave', body).onclick = async () => {
+      const name = $('#fdName', body).value.trim();
+      if (!name) return;
+      const f = { id: uid(), name, created: nowISO() };
+      await DB.put('folders', f);
+      App.folder = f.id;
+      closeSheet(); await loadLibrary();
+    };
+  });
+}
+
+function moveFolderSheet(nb) {
+  const rows = [`<div class="list-row" data-fid=""><div class="lr-ico">—</div><div class="lr-txt"><b>بدون مجلد</b></div></div>`]
+    .concat((App.folders || []).map(f => `<div class="list-row" data-fid="${f.id}"><div class="lr-ico">🗂</div><div class="lr-txt"><b>${esc(f.name)}</b></div></div>`));
+  openSheet('نقل لمجلد', rows.join('') + `
+    <div class="sheet-actions"><button class="btn-ghost" id="fdNew">+ مجلد جديد</button></div>
+  `, body => {
+    body.querySelectorAll('[data-fid]').forEach(r => r.onclick = async () => {
+      nb.folderId = r.dataset.fid || null;
+      nb.updated = nowISO();
+      await DB.put('notebooks', nb);
+      closeSheet(); loadLibrary();
+      toast('اتنقل');
+    });
+    $('#fdNew', body).onclick = () => { closeSheet(); newFolderSheet(); };
+  });
+}
+
+/* ---------- غلاف ---------- */
+function coverSheet(nb) {
+  const cur = nb.cover || COVERS[0];
+  openSheet('الغلاف', `
+    <div class="cover-grid" id="cvDots">${COVERS.map((c, i) => `<button class="cover-dot" data-cover="${i}" style="background:linear-gradient(150deg,${c[0]},${c[1]})"></button>`).join('')}</div>
+    <div class="field"><label>أو اختار لونين بنفسك</label>
+      <div style="display:flex;gap:10px;align-items:center">
+        <input type="color" id="cvC1" value="${cur[0]}" style="width:56px;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--bg)">
+        <input type="color" id="cvC2" value="${cur[1]}" style="width:56px;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--bg)">
+        <div id="cvPrev" style="flex:1;height:46px;border-radius:12px;background:linear-gradient(150deg,${cur[0]},${cur[1]})"></div>
+      </div>
+    </div>
+    <div class="sheet-actions"><button class="btn-ghost" data-close="1">إلغاء</button><button class="btn-primary" id="cvSave">حفظ</button></div>
+  `, body => {
+    const c1 = $('#cvC1', body), c2 = $('#cvC2', body), prev = $('#cvPrev', body);
+    const paint = () => prev.style.background = `linear-gradient(150deg,${c1.value},${c2.value})`;
+    c1.oninput = paint; c2.oninput = paint;
+    body.querySelectorAll('[data-cover]').forEach(b => b.onclick = () => {
+      const c = COVERS[+b.dataset.cover];
+      c1.value = c[0]; c2.value = c[1]; paint();
+    });
+    $('#cvSave', body).onclick = async () => {
+      nb.cover = [c1.value, c2.value];
+      nb.updated = nowISO();
+      await DB.put('notebooks', nb);
+      closeSheet(); loadLibrary(); toast('الغلاف اتغير');
+    };
+  });
+}
+
+/* ---------- أقلام سريعة ---------- */
+const QUICK_DEFAULT = [
+  { c: '#1b1b1b', s: 6 }, { c: '#c0392b', s: 6 }, { c: '#2980b9', s: 4 },
+  { c: '#12786a', s: 8 }, { c: '#f1c40f', s: 30 }
+];
+function quickPens() {
+  try {
+    const raw = localStorage.getItem('qalami_quickpens');
+    if (raw) { const a = JSON.parse(raw); if (Array.isArray(a) && a.length) return a; }
+  } catch (e) {}
+  return QUICK_DEFAULT.map(x => ({ ...x }));
+}
+function saveQuickPens(list) {
+  try { localStorage.setItem('qalami_quickpens', JSON.stringify(list)); } catch (e) {}
+}
+function renderQuickPens() {
+  const host = $('#quickPens');
+  if (!host) return;
+  const list = quickPens();
+  host.innerHTML = list.map((q, i) => `<button class="qp" data-qp="${i}" title="اضغط مطولاً لحفظ القلم الحالي"><i style="background:${q.c};width:${Math.max(8, Math.min(22, q.s))}px;height:${Math.max(8, Math.min(22, q.s))}px"></i></button>`).join('')
+    + `<button class="qp add" data-qp="__add">+</button>`;
+  host.querySelectorAll('[data-qp]').forEach(b => {
+    let lp = null;
+    const i = b.dataset.qp;
+    b.onclick = () => {
+      if (i === '__add') { toast('اضغط مطولاً على أي قلم لحفظ القلم الحالي مكانه'); return; }
+      const q = quickPens()[+i];
+      Engine.setOpt('color', q.c);
+      Engine.setOpt('size', q.s);
+      setTool('pen');
+      toast('قلم ' + (Number(i) + 1));
+    };
+    b.onpointerdown = () => {
+      lp = setTimeout(() => {
+        lp = null;
+        if (i === '__add') return;
+        const list = quickPens();
+        list[+i] = { c: Engine.getOpt('color'), s: Engine.getOpt('size') };
+        saveQuickPens(list); renderQuickPens(); toast('القلم الحالي اتحفظ في المكان ده');
+      }, 550);
+    };
+    b.onpointerup = b.onpointerleave = () => { if (lp) { clearTimeout(lp); lp = null; } };
+  });
 }

@@ -1,6 +1,6 @@
 /* ============ تخزين محلي (IndexedDB) ============ */
 const DB = (() => {
-  const NAME = 'qalami', VER = 1;
+  const NAME = 'qalami', VER = 2;
   let dbp = null;
 
   function open() {
@@ -15,6 +15,7 @@ const DB = (() => {
           s.createIndex('nb', 'nb', { unique: false });
         }
         if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'k' });
       };
       req.onsuccess = () => resolve(req.result);
@@ -72,6 +73,18 @@ function uid() {
 }
 
 function nowISO() { return new Date().toISOString(); }
+
+function shade(hex, pct) {
+  const h = String(hex || '#12786a').replace('#', '');
+  const n = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
+  const num = parseInt(n, 16);
+  let r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+  const k = 1 + (pct / 100);
+  r = Math.max(0, Math.min(255, Math.round(r * k)));
+  g = Math.max(0, Math.min(255, Math.round(g * k)));
+  b = Math.max(0, Math.min(255, Math.round(b * k)));
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
 
 const AR_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 function fmtDate(iso) {

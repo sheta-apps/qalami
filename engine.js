@@ -31,7 +31,10 @@ const Engine = (() => {
     textFont: 'cairo',
     textSize: 40,
     textColor: '#1b1b1b',
-    penOnly: false
+    penOnly: false,
+    snap: true,
+    reviewMode: false,
+    playMode: false
   };
 
   /* ---------- تهيئة ---------- */
@@ -152,6 +155,54 @@ const Engine = (() => {
         c.beginPath(); c.moveTo(70, y + 36); c.lineTo(W - 70, y + 36); c.stroke();
         c.setLineDash([]);
       }
+    } else if (t === 'review') {
+      c.strokeStyle = TEMPLATE_BOLD; c.lineWidth = 2;
+      c.strokeRect(60, 90, W - 120, 90);
+      c.fillStyle = '#8fa3b8'; c.font = '28px sans-serif'; c.textAlign = 'right'; c.direction = 'rtl';
+      c.fillText('السؤال', W - 90, 150);
+      const half = W / 2;
+      c.strokeStyle = TEMPLATE_LINE; c.lineWidth = 1.4;
+      c.beginPath(); c.moveTo(half, 200); c.lineTo(half, H - 70); c.stroke();
+      c.fillStyle = '#8fa3b8'; c.fillText('الإجابة', half - 40, 250);
+      for (let y = 210; y < H - 70; y += 52) {
+        c.beginPath(); c.moveTo(70, y); c.lineTo(half - 30, y); c.stroke();
+        c.beginPath(); c.moveTo(half + 30, y); c.lineTo(W - 70, y); c.stroke();
+      }
+    } else if (t === 'dental') {
+      const cx = W / 2, bw = 58, bh = 64;
+      c.strokeStyle = TEMPLATE_BOLD; c.lineWidth = 1.4;
+      c.font = '20px sans-serif'; c.textAlign = 'center'; c.direction = 'ltr';
+      const topNums = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
+      const botNums = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+      const drawRow = (nums, baseY, dir) => {
+        nums.forEach((num, i) => {
+          const k = i < 8 ? i : i - 8;
+          const side = i < 8 ? 1 : -1;
+          const x = cx + side * (14 + k * (bw + 6)) - (side < 0 ? bw : 0);
+          const y = baseY + dir * Math.pow(Math.abs(k - 3.5), 1.4) * 6;
+          c.fillStyle = '#eef3f6'; c.fillRect(x, y, bw, bh);
+          c.strokeStyle = TEMPLATE_BOLD; c.strokeRect(x, y, bw, bh);
+          c.fillStyle = '#8497a8'; c.fillText(String(num), x + bw / 2, y + bh / 2 + 7);
+        });
+      };
+      drawRow(topNums, 165, -1);
+      drawRow(botNums, 355, 1);
+      c.fillStyle = '#93a6b8'; c.font = '22px sans-serif'; c.textAlign = 'right'; c.direction = 'rtl';
+      c.fillText('الفك العلوي', W - 70, 130);
+      c.fillText('الفك السفلي', W - 70, 470);
+      c.strokeStyle = TEMPLATE_LINE; c.lineWidth = 1.2;
+      for (let y = 540; y < H - 60; y += 52) { c.beginPath(); c.moveTo(70, y); c.lineTo(W - 70, y); c.stroke(); }
+    } else if (t === 'patient') {
+      c.strokeStyle = TEMPLATE_BOLD; c.lineWidth = 2;
+      const rows = ['الاسم', 'السن', 'التاريخ', 'الشكوى', 'التشخيص', 'الخطة'];
+      let y = 110;
+      c.font = '26px sans-serif'; c.textAlign = 'right'; c.direction = 'rtl';
+      for (const r of rows) {
+        const h = r === 'الشكوى' || r === 'الخطة' ? 180 : 100;
+        c.strokeRect(70, y, W - 140, h);
+        c.fillStyle = '#8fa3b8'; c.fillText(r, W - 90, y + 40);
+        y += h + 12;
+      }
     }
     c.restore();
   }
@@ -241,10 +292,75 @@ const Engine = (() => {
     c.fillStyle = o.color;
     c.textBaseline = 'top';
     c.direction = 'rtl';
+    if (o.quran) {
+      c.textAlign = 'center';
+      const { lines } = textMetrics(c, o);
+      const lh = o.size * 2.3;
+      lines.forEach((ln, i) => c.fillText(ln, o.x + o.w / 2, o.y + i * lh));
+      c.restore();
+      return;
+    }
     c.textAlign = o.align === 'center' ? 'center' : (o.align === 'left' ? 'left' : 'right');
     const x = o.align === 'center' ? o.x + o.w / 2 : (o.align === 'left' ? o.x : o.x + o.w);
     const { lines, lh } = textMetrics(c, o);
     lines.forEach((ln, i) => c.fillText(ln, x, o.y + i * lh));
+    c.restore();
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function drawQaObj(c, o) {
+    c.save();
+    const pad = 18, size = o.size || 30;
+    c.font = `${size}px ${FONTS[o.font] || FONTS.cairo}`;
+    c.textBaseline = 'top'; c.direction = 'rtl'; c.textAlign = 'right';
+    const qLines = wrapText(c, o.q || '', o.w - pad * 2);
+    const lh = size * 1.55;
+    let y = o.y + pad;
+    c.fillStyle = o.color || '#1b1b1b';
+    qLines.forEach((ln, i) => c.fillText(ln, o.x + o.w - pad, y + i * lh));
+    y += qLines.length * lh + 10;
+    c.strokeStyle = '#dfe6ec'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(o.x + pad, y); c.lineTo(o.x + o.w - pad, y); c.stroke();
+    y += 12;
+    if (o.revealed) {
+      c.fillStyle = '#0f6b5f';
+      const aLines = wrapText(c, o.a || '', o.w - pad * 2);
+      aLines.forEach((ln, i) => c.fillText(ln, o.x + o.w - pad, y + i * lh));
+      o._h = (y + aLines.length * lh + pad) - o.y;
+    } else {
+      const coverH = Math.max(90, (o.h || 200) - (y - o.y) - pad);
+      c.fillStyle = '#eef4f2';
+      roundRect(c, o.x + pad, y, o.w - pad * 2, coverH, 12); c.fill();
+      c.fillStyle = '#8aa39d'; c.font = `${Math.round(size * 0.7)}px ${FONTS.cairo}`; c.textAlign = 'center';
+      c.fillText('اضغط للكشف', o.x + o.w / 2, y + coverH / 2 - size * 0.35);
+      o._h = (y + coverH + pad) - o.y;
+    }
+    c.restore();
+  }
+
+  function drawCoverObj(c, o) {
+    c.save();
+    if (o.revealed) c.globalAlpha = 0.15;
+    c.fillStyle = o.fill || '#fdfbf4';
+    roundRect(c, o.x, o.y, o.w, o.h, 8); c.fill();
+    if (!o.revealed) {
+      c.strokeStyle = '#e6e0d2'; c.lineWidth = 1.2; c.stroke();
+      if (o.label) {
+        c.fillStyle = '#b3ab99'; c.font = `${Math.min(26, o.h * 0.4)}px ${FONTS.cairo}`;
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(o.label, o.x + o.w / 2, o.y + o.h / 2);
+      }
+    }
     c.restore();
   }
 
@@ -291,6 +407,16 @@ const Engine = (() => {
     if (p.bgKind === 'pdf') {
       const bgi = p.bgId ? bgCache.get(p.bgId) : null;
       if (bgi) c.drawImage(bgi, 0, 0, p.w, p.h);
+    } else if (p.bgKind === 'image') {
+      const bgi = p.bgId ? bgCache.get(p.bgId) : null;
+      if (bgi) {
+        const r = Math.min(p.w / bgi.width, p.h / bgi.height);
+        const w = bgi.width * r, h = bgi.height * r;
+        c.save(); c.globalAlpha = p.bgOpacity == null ? 0.55 : p.bgOpacity;
+        c.drawImage(bgi, (p.w - w) / 2, (p.h - h) / 2, w, h);
+        c.restore();
+      }
+      if (p.template && p.template !== 'blank') { c.save(); c.globalAlpha = 0.45; drawTemplate(c, p); c.restore(); }
     } else {
       drawTemplate(c, p);
     }
@@ -298,6 +424,8 @@ const Engine = (() => {
       if (o.type === 'image') drawImageObj(c, o);
       else if (o.type === 'shape') drawShapeObj(c, o);
       else if (o.type === 'text') drawTextObj(c, o);
+      else if (o.type === 'qa') drawQaObj(c, o);
+      else if (o.type === 'cover') drawCoverObj(c, o);
     }
     for (const st of p.strokes) drawStroke(c, st);
   }
@@ -337,6 +465,16 @@ const Engine = (() => {
       octx.fillStyle = 'rgba(18,120,106,.08)'; octx.fill();
       octx.restore();
     }
+    if (drawing && drawing.snapBox) {
+      const b = drawing.snapBox;
+      const a = toScreen(b.x, b.y), c2 = toScreen(b.x + b.w, b.y + b.h);
+      octx.save();
+      octx.strokeStyle = '#12786a'; octx.lineWidth = 2; octx.setLineDash([6, 5]);
+      octx.beginPath();
+      if (drawing.snapped === 'rect') octx.rect(a.x, a.y, c2.x - a.x, c2.y - a.y);
+      else octx.ellipse((a.x + c2.x) / 2, (a.y + c2.y) / 2, Math.abs(c2.x - a.x) / 2, Math.abs(c2.y - a.y) / 2, 0, 0, 7);
+      octx.stroke(); octx.restore();
+    }
     if (drawing && drawing.tool === 'shape' && drawing.preview) {
       octx.save();
       octx.strokeStyle = opts.color; octx.lineWidth = Math.max(1, opts.size * view.s);
@@ -361,6 +499,112 @@ const Engine = (() => {
       for (const [x, y] of corners) { octx.beginPath(); octx.arc(x, y, hs / 2, 0, 7); octx.fill(); }
       octx.restore();
     }
+  }
+
+  /* ---------- تثبيت الأشكال (امسك القلم ثانية) ---------- */
+  let snapTimer = null;
+
+  function scheduleSnap() {
+    clearTimeout(snapTimer);
+    if (!opts.snap || !drawing || drawing.tool !== 'pen' || drawing.snapped) return;
+    snapTimer = setTimeout(trySnap, 620);
+  }
+
+  function pathStats(pts) {
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    const first = pts[0], last = pts[pts.length - 1];
+    const chord = Math.hypot(last.x - first.x, last.y - first.y);
+    const diag = Math.hypot(x1 - x0, y1 - y0) || 1;
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a.x * b.y - b.x * a.y; }
+    area = Math.abs(area / 2);
+    return { len, x0, y0, x1, y1, w: x1 - x0, h: y1 - y0, chord, diag, area, closed: chord < diag * 0.32, fill: area / (((x1 - x0) * (y1 - y0)) || 1) };
+  }
+
+  function trySnap() {
+    if (!drawing || drawing.tool !== 'pen' || drawing.snapped) return;
+    const pts = drawing.pts;
+    if (pts.length < 5) return;
+    const s = pathStats(pts);
+    if (s.len < 45) return;
+    const straight = s.chord / (s.len || 1);
+    if (!s.closed && straight > 0.93) {
+      drawing.orig = pts.map(p => ({ ...p }));
+      drawing.snapped = 'line';
+      drawing.pts = [{ x: pts[0].x, y: pts[0].y, p: 0.6 }, { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, p: 0.6 }];
+      render(); toast('خط مستقيم');
+      return;
+    }
+    if (s.closed && s.diag > 70) {
+      const shape = s.fill > 0.87 ? 'rect' : 'ellipse';
+      drawing.orig = pts.map(p => ({ ...p }));
+      drawing.snapped = shape;
+      drawing.snapBox = { x: s.x0, y: s.y0, w: s.w, h: s.h };
+      render();
+      toast(shape === 'rect' ? 'مستطيل' : 'دائرة');
+    }
+  }
+
+  function nearestStrokeWithTime(pt, r) {
+    let best = null, bd = r * r;
+    for (const st of page.strokes) {
+      if (st.t == null) continue;
+      for (const p of st.pts) {
+        const d = (p.x - pt.x) * (p.x - pt.x) + (p.y - pt.y) * (p.y - pt.y);
+        if (d <= bd) { bd = d; best = st; }
+      }
+    }
+    return best;
+  }
+
+  /* ---------- تجميل الخط ---------- */
+  function smoothPts(pts, passes) {
+    let out = pts.map(p => ({ ...p }));
+    for (let k = 0; k < passes; k++) {
+      out = out.map((p, i) => {
+        if (i === 0 || i === out.length - 1) return { ...p };
+        return { x: (out[i - 1].x + 2 * p.x + out[i + 1].x) / 4, y: (out[i - 1].y + 2 * p.y + out[i + 1].y) / 4, p: p.p };
+      });
+    }
+    return out;
+  }
+
+  function beautifyStrokes(list, mode) {
+    for (const st of list) {
+      if (!st || st.tool === 'hl') continue;
+      const pts = st.pts || [];
+      if (pts.length < 3) continue;
+      if (mode === 'neat') {
+        const s = pathStats(pts);
+        const straight = s.chord / (s.len || 1);
+        if (!s.closed && straight > 0.86 && s.len > 30) {
+          const a = pts[0], b = pts[pts.length - 1];
+          let bx = b.x, by = b.y;
+          const ang = Math.abs(Math.atan2(b.y - a.y, b.x - a.x));
+          if (ang < 0.16 || ang > Math.PI - 0.16) by = (a.y + b.y) / 2;
+          if (Math.abs(ang - Math.PI / 2) < 0.16) bx = (a.x + b.x) / 2;
+          st.pts = [{ x: a.x, y: a.y, p: 0.6 }, { x: bx, y: by, p: 0.6 }];
+          continue;
+        }
+        st.pts = smoothPts(pts, 2);
+        st.size = Math.round((st.size || 4) * 10) / 10;
+      } else {
+        st.pts = smoothPts(pts, 3);
+      }
+    }
+  }
+
+  function beautify(mode) {
+    if (!page) return 0;
+    const sel = selection;
+    const list = sel && sel.strokes.length ? sel.strokes.map(i => page.strokes[i]) : page.strokes;
+    pushHistory();
+    beautifyStrokes(list, mode || 'smooth');
+    render(); emit();
+    return list.length;
   }
 
   /* ---------- التاريخ ---------- */
@@ -408,6 +652,19 @@ const Engine = (() => {
 
   function onDown(e) {
     if (!page) return;
+    if (opts.reviewMode) {
+      const pt0 = toPage(e.offsetX, e.offsetY);
+      const o = hitObject(pt0);
+      if (o && (o.type === 'qa' || o.type === 'cover')) { o.revealed = !o.revealed; render(); }
+      return;
+    }
+    if (opts.playMode) {
+      const pt0 = toPage(e.offsetX, e.offsetY);
+      const st = nearestStrokeWithTime(pt0, 40 / view.s);
+      if (st && st.t != null && hooks.onSeekAudio) hooks.onSeekAudio(st.t);
+      else toast('امسك على كلمة مسجلة');
+      return;
+    }
     if (e.pointerType === 'touch' && opts.penOnly && tool !== 'pan') {
       // رفض راحة اليد: نقبل اللمس فقط للتمرير بإصبعين
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY, type: e.pointerType });
@@ -444,9 +701,11 @@ const Engine = (() => {
         pts: [{ x: pt.x, y: pt.y, p: pressureOf(e) }]
       };
       pushHistory();
+      if (hooks.recTime) { const t0 = hooks.recTime(); if (t0 != null) st.t = t0; }
       page.strokes.push(st);
       drawing = st;
       render();
+      scheduleSnap();
     } else if (tool === 'eraser') {
       pushHistory();
       drawing = { tool: 'eraser', pts: [pt] };
@@ -491,8 +750,15 @@ const Engine = (() => {
     if (drawing.tool === 'pen' || drawing.tool === 'hl') {
       const last = drawing.pts[drawing.pts.length - 1];
       const dx = pt.x - last.x, dy = pt.y - last.y;
+      if (drawing.snapped) {
+        if (Math.hypot(dx, dy) < 9) return;
+        drawing.pts = drawing.orig.map(p => ({ ...p }));
+        drawing.snapped = null; drawing.snapBox = null;
+        render();
+      }
       if (dx * dx + dy * dy < 0.6) return;
       drawing.pts.push({ x: pt.x, y: pt.y, p: pressureOf(e) });
+      scheduleSnap();
       // رسم الجزء الجديد فقط على القماش
       ctx.save();
       ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.x, dpr * view.y);
@@ -523,12 +789,18 @@ const Engine = (() => {
       emit(); render(); return;
     }
     if (!drawing) return;
+    clearTimeout(snapTimer);
     if (drawing.tool === 'pen' || drawing.tool === 'hl') {
       if (drawing.pts.length === 1) {
         const p = drawing.pts[0];
         drawing.pts.push({ x: p.x + 0.1, y: p.y + 0.1, p: p.p });
       }
-      pushHistory();
+      if (drawing.snapBox) {
+        const i = page.strokes.indexOf(drawing);
+        if (i >= 0) page.strokes.splice(i, 1);
+        const b = drawing.snapBox;
+        page.objs.push({ type: 'shape', id: uid(), shape: drawing.snapped, x1: b.x, y1: b.y, x2: b.x + b.w, y2: b.y + b.h, color: drawing.color, size: drawing.size, fill: false });
+      }
       render();
     } else if (drawing.tool === 'eraser') {
       render();
@@ -857,12 +1129,12 @@ const Engine = (() => {
   async function preload(pageObj) {
     const ids = pageObj.objs.filter(o => o.type === 'image').map(o => o.blobId);
     for (const id of ids) { try { await loadImage(id); } catch (e) {} }
-    if (pageObj.bgKind === 'pdf' && pageObj.bgId) { try { await loadBg(pageObj); } catch (e) {} }
+    if ((pageObj.bgKind === 'pdf' || pageObj.bgKind === 'image') && pageObj.bgId) { try { await loadBg(pageObj); } catch (e) {} }
     render();
   }
 
   async function loadBg(p) {
-    if (p.bgKind === 'pdf' && p.bgId && !bgCache.has(p.bgId)) {
+    if ((p.bgKind === 'pdf' || p.bgKind === 'image') && p.bgId && !bgCache.has(p.bgId)) {
       try { const img = await loadImage(p.bgId); bgCache.set(p.bgId, img); } catch (e) { return null; }
     }
     return p.bgId ? (bgCache.get(p.bgId) || null) : null;
@@ -892,6 +1164,8 @@ const Engine = (() => {
     clearSelection: () => { selection = null; render(); },
     addObject: o => { pushHistory(); page.objs.push(o); render(); emit(); },
     updateObject: (o, opts2 = {}) => { if (!opts2.noHistory) pushHistory(); render(); emit(); },
+    beautify, nearestStrokeWithTime,
+    pathStats,
     pushHistory, emit, renderToCanvas,
     preload, loadImage, loadBg,
     getView: () => view, getPage: () => page,
