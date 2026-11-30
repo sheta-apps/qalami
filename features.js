@@ -4,7 +4,7 @@ async function getPdfjs() {
   if (pdfjsLib) return pdfjsLib;
   const base = document.baseURI;
   pdfjsLib = await import(new URL('pdf.min.mjs', base).href);
-  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', base).href;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('14-pdf.worker.min.mjs', base).href;
   return pdfjsLib;
 }
 
