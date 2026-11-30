@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f7f5f0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>قلمي — ملاحظات بخط اليد</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ المكتبة ============ -->
+<section id="library" class="screen">
+  <header class="lib-head">
+    <div class="brand">
+      <span class="brand-mark">ق</span>
+      <div>
+        <h1>قلمي</h1>
+        <p>ملاحظات بخط اليد وملفات PDF</p>
+      </div>
+    </div>
+    <div class="head-actions">
+      <button class="icon-btn" id="btnTheme" title="الوضع الليلي" aria-label="الوضع الليلي">◐</button>
+      <button class="icon-btn" id="btnSettings" title="الإعدادات" aria-label="الإعدادات">⚙</button>
+    </div>
+  </header>
+
+  <div class="search-row">
+    <span class="search-ico">⌕</span>
+    <input id="libSearch" type="search" placeholder="ابحث في الدفاتر والملاحظات…" autocomplete="off">
+    <button class="chip-btn" id="btnImportPdfTop">PDF +</button>
+  </div>
+
+  <div id="nbGrid" class="nb-grid"></div>
+  <div id="libEmpty" class="empty-state hidden">
+    <div class="empty-art">✎</div>
+    <h2>ابدأ أول دفتر</h2>
+    <p>اكتب بإيدك أو بقلم التابلت، استورد PDF وعلّق عليه، وحوّل خطك لنص.</p>
+    <button class="primary-btn" id="btnEmptyNew">دفتر جديد</button>
+  </div>
+
+  <button class="fab" id="fabNew" aria-label="دفتر جديد">+</button>
+</section>
+
+<!-- ============ المحرر ============ -->
+<section id="editor" class="screen hidden">
+  <header class="ed-head">
+    <button class="icon-btn" id="btnBack" aria-label="رجوع">→</button>
+    <input id="nbTitle" class="nb-title" spellcheck="false">
+    <div class="ed-actions">
+      <button class="icon-btn" id="btnUndo" aria-label="تراجع">↶</button>
+      <button class="icon-btn" id="btnRedo" aria-label="إعادة">↷</button>
+      <button class="icon-btn" id="btnMenu" aria-label="المزيد">⋮</button>
+    </div>
+  </header>
+
+  <div id="canvasWrap">
+    <canvas id="cv"></canvas>
+    <div id="textEditor" class="text-editor hidden" contenteditable="true" spellcheck="false"></div>
+    <div id="recBadge" class="rec-badge hidden"><span class="dot"></span><span id="recTime">0:00</span><button id="recStop">إيقاف</button></div>
+    <div id="zoomHint" class="zoom-hint hidden"></div>
+  </div>
+
+  <div id="toolPanel" class="tool-panel hidden"></div>
+
+  <nav class="tool-rail" id="toolRail">
+    <button class="tool" data-tool="pen" aria-label="قلم"><span class="ti"><svg viewBox="0 0 24 24"><path d="M12.5 3.5l8 8-8.5 8.5H5v-7z"/><path d="M9.5 19.5l-2-2"/></svg></span><span class="tl">قلم</span></button>
+    <button class="tool" data-tool="highlighter" aria-label="قلم تحديد"><span class="ti"><svg viewBox="0 0 24 24"><path d="M5 19h6l9-9-4-4-9 9z"/><path d="M14 4l6 6"/><path d="M3 22h8"/></svg></span><span class="tl">تحديد</span></button>
+    <button class="tool" data-tool="eraser" aria-label="ممحاة"><span class="ti"><svg viewBox="0 0 24 24"><path d="M4.5 15.5l6-6 6 6-4 4H8z"/><path d="M10.5 9.5l5-5 6 6-5 5"/><path d="M9 21h12"/></svg></span><span class="tl">ممحاة</span></button>
+    <button class="tool" data-tool="lasso" aria-label="تحديد حر"><span class="ti"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="9" rx="8" ry="5.5" stroke-dasharray="3 2.5"/><path d="M9 14.2c-1.2 1.6-1 3.6.4 4.6"/><circle cx="9.6" cy="20" r="1.6"/></svg></span><span class="tl">لاسو</span></button>
+    <button class="tool" data-tool="shape" aria-label="أشكال"><span class="ti"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="10" height="10" rx="2"/><circle cx="15.5" cy="15.5" r="5"/></svg></span><span class="tl">أشكال</span></button>
+    <button class="tool" data-tool="text" aria-label="نص"><span class="ti"><svg viewBox="0 0 24 24"><path d="M5 6.5V4h14v2.5"/><path d="M12 4v16"/><path d="M9 20h6"/></svg></span><span class="tl">نص</span></button>
+    <button class="tool" data-tool="image" aria-label="صورة"><span class="ti"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-2.5 4 3.5"/></svg></span><span class="tl">صورة</span></button>
+    <button class="tool" data-tool="pan" aria-label="تحريك"><span class="ti"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></span><span class="tl">تحريك</span></button>
+  </nav>
+
+  <footer class="ed-foot">
+    <button class="foot-btn" id="btnPages"><span>▤</span>صفحات</button>
+    <button class="foot-btn" id="btnAddPage"><span>＋</span>صفحة</button>
+    <button class="foot-btn" id="btnFit"><span>⤢</span>ملاءمة</button>
+    <button class="foot-btn" id="btnOcr"><span>✍</span>لنص</button>
+    <button class="foot-btn" id="btnAi"><span>✦</span>ملخص</button>
+  </footer>
+</section>
+
+<!-- ============ النوافذ ============ -->
+<div id="sheetHost" class="sheet-host hidden">
+  <div class="sheet-backdrop" data-close="1"></div>
+  <div class="sheet" id="sheet">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><h3 id="sheetTitle"></h3><button class="icon-btn" data-close="1" aria-label="إغلاق">✕</button></div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<div id="loader" class="loader hidden"><div class="spinner"></div><span id="loaderText">…</span></div>
+
+<script src="jspdf.umd.min.js"></script>
+<script src="db.js"></script>
+<script src="ocr.js"></script>
+<script src="engine.js"></script>
+<script src="ui.js"></script>
+<script src="features.js"></script>
+</body>
+</html>
