@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ocr-test</title>
+<style>
+@font-face{font-family:'Amiri';src:url('amiri-ar.woff2') format('woff2');}
+@font-face{font-family:'Aref Ruqaa';src:url('ruqaa-ar.woff2') format('woff2');}
+body{font-family:monospace;background:#fff;color:#000}
+pre{white-space:pre-wrap;font-size:16px}
+</style></head>
+<body>
+<pre id="out">loading…</pre>
+<script src="vendor/tesseract.min.js"></script>
+<script>
+const out = [];
+function log(s){ out.push(s); document.getElementById('out').textContent = out.join('\n'); }
+function renderText(text, font){
+  const px = 90;
+  const meas = document.createElement('canvas').getContext('2d');
+  meas.font = px + 'px ' + font;
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil(meas.measureText(text).width) + 60;
+  cv.height = 170;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+  c.fillStyle = '#000';
+  c.font = px + 'px ' + font;
+  c.textBaseline = 'middle';
+  c.fillText(text, 30, 85);
+  return cv;
+}
+(async () => {
+  try {
+    await document.fonts.load("90px Amiri", "محمد");
+    await document.fonts.load("90px 'Aref Ruqaa'", "محمد");
+    const base = new URL('vendor/', document.baseURI).href;
+    const worker = await Tesseract.createWorker('ara', Tesseract.OEM.LSTM_ONLY, {
+      workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: false,
+      logger: m => {}
+    });
+    await worker.setParameters({
+      tessedit_pageseg_mode: Tesseract.PSM.SINGLE_LINE,
+      preserve_interword_spaces: '1',
+      tessedit_char_whitelist: 'ءآأؤإئابةتثجحخدذرزسشصضطظعغـفقكلمنهوىي٠١٢٣٤٥٦٧٨٩0123456789ًٌٍَُِّْ.,؟!:؛-() '
+    });
+    const tests = [
+      ['محمد', 'Amiri'], ['السلام عليكم', 'Amiri'], ['طب الأسنان', 'Amiri'],
+      ['القرآن الكريم نور وهدى', 'Amiri'], ['محمد', "'Aref Ruqaa'"], ['السلام عليكم', "'Aref Ruqaa'"]
+    ];
+    for (const [txt, font] of tests) {
+      const t0 = performance.now();
+      const res = await worker.recognize(renderText(txt, font));
+      const got = (res.data.text || '').trim();
+      log('[' + font + '] «' + txt + '»  →  «' + got + '»  (' + Math.round(performance.now() - t0) + 'ms, conf ' + res.data.confidence + ')');
+    }
+    const ext = performance.getEntriesByType('resource').map(e => e.name).filter(u => !u.startsWith(location.origin));
+    log('external requests: ' + (ext.length ? ext.join(', ') : 'NONE'));
+    log('DONE');
+    document.title = 'OCR-TEST-DONE';
+  } catch (e) {
+    log('ERROR: ' + (e && e.message || e));
+    document.title = 'OCR-TEST-ERROR';
+  }
+})();
+</script>
+</body></html>

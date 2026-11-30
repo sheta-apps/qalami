@@ -31,56 +31,84 @@ const OCR = (() => {
     return lines;
   }
 
-  function lineInk(line) {
-    const W = 400, H = 120;
+  /* ---------- تعرف على الخط أوفلاين (Tesseract، بيشتغل من غير إنترنت) ---------- */
+  const AR_CHARS = 'ءآأؤإئابةتثجحخدذرزسشصضطظعغـفقكلمنهوىي٠١٢٣٤٥٦٧٨٩0123456789ًٌٍَُِّْ.,؟!:؛-() ';
+  let _workerP = null;
+
+  function getWorker() {
+    if (!_workerP) {
+      if (typeof Tesseract === 'undefined') return Promise.reject(new Error('مكتبة التعرف مش متوفرة'));
+      const base = new URL('vendor/', document.baseURI).href;
+      _workerP = Tesseract.createWorker('ara', Tesseract.OEM.LSTM_ONLY, {
+        workerPath: base + 'worker.min.js',
+        corePath: base,
+        langPath: base,
+        gzip: false,
+        logger: m => {
+          const el = document.getElementById('loaderText');
+          if (!el) return;
+          if (m.status === 'loading language traineddata') el.textContent = 'بيجهز التعرف (أول مرة بس)…';
+          else if (m.status === 'initializing tesseract' || m.status === 'initializing api') el.textContent = 'بيجهز التعرف…';
+          else if (m.status === 'recognizing text') el.textContent = 'بتعرف على الخط…';
+        }
+      }).then(async w => {
+        await w.setParameters({
+          tessedit_pageseg_mode: Tesseract.PSM.SINGLE_LINE,
+          preserve_interword_spaces: '1',
+          tessedit_char_whitelist: AR_CHARS
+        });
+        return w;
+      }).catch(e => { _workerP = null; throw e; });
+    }
+    return _workerP;
+  }
+
+  /* يرسم سطر من الضربات على كانفس أبيض بحبر أسود بدقة مناسبة للتعرف */
+  function lineCanvas(line) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const it of line.items) for (const p of it.st.pts) {
       if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
       if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
     }
     const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
-    const scale = Math.min((W - 20) / bw, (H - 20) / bh);
-    const ink = [];
+    let scale = Math.min(Math.max(170 / bh, 1.2), 6);
+    const pad = 24;
+    let W = Math.round(bw * scale + pad * 2), H = Math.round(bh * scale + pad * 2);
+    if (W > 2400) { const k = 2400 / W; W = 2400; H = Math.max(40, Math.round(H * k)); scale *= k; }
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#ffffff';
+    c.fillRect(0, 0, W, H);
+    c.strokeStyle = '#000000';
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
     for (const it of line.items) {
-      const stroke = [];
-      for (const p of it.st.pts) {
-        stroke.push([Math.round((p.x - x0) * scale + 10), Math.round((p.y - y0) * scale + 10)]);
-      }
-      if (stroke.length) ink.push(stroke);
+      const pts = it.st.pts;
+      if (!pts.length) continue;
+      c.lineWidth = Math.max(2.5, (it.st.size || 6) * scale * 0.5);
+      c.beginPath();
+      c.moveTo((pts[0].x - x0) * scale + pad, (pts[0].y - y0) * scale + pad);
+      if (pts.length === 1) c.lineTo((pts[0].x - x0) * scale + pad + 0.5, (pts[0].y - y0) * scale + pad);
+      for (let i = 1; i < pts.length; i++) c.lineTo((pts[i].x - x0) * scale + pad, (pts[i].y - y0) * scale + pad);
+      c.stroke();
     }
-    return { ink, W, H };
+    return cv;
   }
 
   async function recognizeStrokes(strokes) {
-    const lines = groupLines(strokes);
+    const ink = (strokes || []).filter(st => st && st.tool !== 'hl' && st.pts && st.pts.length);
+    const lines = groupLines(ink);
     if (!lines.length) return [];
-    const payload = {
-      options: 'enable_pre_space',
-      requests: lines.map(ln => {
-        const { ink, W, H } = lineInk(ln);
-        return { writing_guide: { writing_area_width: W, writing_area_height: H }, ink, language: 'ar' };
-      })
-    };
-    const res = await fetch('https://inputtools.google.com/request?itc=ar-t-i0-handwrit&app=demopage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    if (!Array.isArray(data) || data[0] !== 'SUCCESS') throw new Error('تعذر التعرف على الخط');
-    const results = data[1] || [];
-    return results.map(r => {
-      if (!r) return '';
-      const cands = Array.isArray(r[1]) ? r[1].filter(x => typeof x === 'string') : [];
-      let t = '';
-      // الرد بيرجع [معرّف الطلب, [أفضل التوقعات...], [], {...}]
-      const first = typeof r[0] === 'string' ? r[0].trim() : '';
-      if (first && !/^[0-9a-f]{16}$/.test(first) && /[\u0600-\u06FFA-Za-z]/.test(first)) t = first;
-      if (!t && cands.length) t = String(cands[0]).trim();
-      if (!t || !/[\u0600-\u06FFA-Za-z0-9]/.test(t)) return '';
-      return t;
-    }).filter(Boolean);
+    const worker = await getWorker();
+    const out = [];
+    for (const ln of lines) {
+      const cv = lineCanvas(ln);
+      const res = await worker.recognize(cv);
+      const t = (res && res.data && res.data.text || '').trim();
+      if (t && /[\u0600-\u06FFA-Za-z0-9]/.test(t)) out.push(t);
+    }
+    return out;
   }
 
   /* ---------- تلخيص محلي ---------- */

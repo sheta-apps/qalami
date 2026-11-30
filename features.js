@@ -4,7 +4,7 @@ async function getPdfjs() {
   if (pdfjsLib) return pdfjsLib;
   const base = document.baseURI;
   pdfjsLib = await import(new URL('pdf.min.mjs', base).href);
-  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('14-pdf.worker.min.mjs', base).href;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', base).href;
   return pdfjsLib;
 }
 
@@ -276,7 +276,7 @@ async function ocrSheet() {
     lines = await OCR.recognizeStrokes(strokes);
   } catch (e) {
     loader(false);
-    openSheet('تحويل الخط لنص', `<p style="font-size:13.5px;line-height:1.9;margin:0">معلش، خدمة التعرف على الخط مش متاحة دلوقتي (محتاجة إنترنت). جرّب تاني بعد شوية.</p>
+    openSheet('تحويل الخط لنص', `<p style="font-size:13.5px;line-height:1.9;margin:0">معلش، التعرف على الخط وقف بخطأ. جرّب تاني بعد شوية.</p>
       <div class="sheet-actions"><button class="btn-ghost" data-close="1">تمام</button></div>`);
     return;
   }

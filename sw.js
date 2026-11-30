@@ -1,11 +1,14 @@
-const CACHE = 'qalami-v1';
+const CACHE = 'qalami-v2';
 const ASSETS = [
   './', './index.html', './style.css',
   './db.js', './ocr.js', './engine.js', './ui.js', './features.js',
   './jspdf.umd.min.js', './pdf.min.mjs', './pdf.worker.min.mjs',
   './cairo-ar.woff2', './cairo-lat.woff2', './ruqaa-ar.woff2',
   './ruqaa-ar-bold.woff2', './amiri-ar.woff2', './amiri-ar-bold.woff2',
-  './icon.svg', './manifest.webmanifest'
+  './icon.svg', './manifest.webmanifest',
+  './vendor/tesseract.min.js', './vendor/worker.min.js',
+  './vendor/tesseract-core-lstm.wasm.js', './vendor/tesseract-core-simd-lstm.wasm.js',
+  './vendor/ara.traineddata'
 ];
 
 self.addEventListener('install', e => {
@@ -20,7 +23,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return; // لا نتدخل في طلبات Google للتعرف على الخط
+  if (url.origin !== location.origin) return; // التطبيق كله أوفلاين، مفيش طلبات خارجية مطلوبة
   e.respondWith(
     caches.match(req).then(hit => hit || fetch(req).then(res => {
       const copy = res.clone();
